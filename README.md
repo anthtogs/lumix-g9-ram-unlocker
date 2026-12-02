@@ -1,6 +1,6 @@
-# Lumix DC-G9 RAM Unlocker
+# Lumix DC-G9 RAM Unlocker — Free V-Log L, Unlimited Recording & Cinema Hack
 
-Unlock **V-Log L**, **unlimited recording**, **ALL-Intra 10-bit 4:2:2**, **custom on-camera 3D LUTs**, **frame guides**, and an **on-camera Magic Menu** on your original **Panasonic Lumix DC-G9 (firmware v2.7)** — in about 12 seconds over USB, with no SD card setup required.
+A free, open-source, Magic-Lantern-style **Lumix G9 hack** that unlocks **free V-Log L** *(no paid DMW-SFU1 upgrade key needed)*, **unlimited recording** *(removes the 10-minute 4K 60p and 29m59s limits)*, **ALL-Intra 10-bit 4:2:2 (400 Mbps)**, **custom on-camera 3D LUTs**, **frame guides**, and an **on-camera Magic Menu** on your original **Panasonic Lumix DC-G9 (firmware v2.7)** — in about 12 seconds over USB, with no SD card setup required.
 
 > **100% Temporary & Safe — Zero Brick Risk**  
 > Nothing is ever permanently modified on your camera. Turning the G9 **OFF** (or pulling the battery) instantly returns it to 100% stock Panasonic firmware.
@@ -62,6 +62,25 @@ Unlock **V-Log L**, **unlimited recording**, **ALL-Intra 10-bit 4:2:2**, **custo
 ### Experimental Options *(Off by Default)*
 - **Page 2 Automations (`T-LAPSE`, `BULB`, `F-STACK`, `F-PULL`, `AUTO-STK`):** Optional checkbox in the app/website, off by default while stability is being refined.
 - **6K Open-Gate Anamorphic (10-bit):** Optional experimental toggle; currently stalls on recording start. *(Tip: the G9's built-in **6K Photo → 6K Burst (S/S)** already records standard `4992×3744` 4:3 or `5184×3456` 3:2 30p `.MP4` open-gate video without audio.)*
+
+---
+
+## Frequently Asked Questions (FAQ)
+
+**Can I get V-Log L for free on the Panasonic Lumix G9 without buying DMW-SFU1?**  
+Yes. This tool temporarily enables the DC-G9's built-in **V-Log L**, **View Assist**, and **Waveform Monitor** in RAM over USB in ~12 seconds — no paid DMW-SFU1 activation key required.
+
+**How do I remove the 10-minute 4K 60p and 30-minute recording limit on the Lumix G9?**  
+Just run **Unlock G9 Now** in the Web Unlocker (or Mac/Windows app). The **Unlimited Recording** patch removes both the 10-minute 4K 60p limit and the 29m59s video recording limit so you can record until your battery or SD card runs out.
+
+**Is this Lumix G9 firmware hack safe? Can it brick my camera?**  
+It is **100% temporary (RAM-only)** and never writes to permanent flash memory or EEPROM. Turning the camera off (or removing the battery) instantly restores 100% stock Panasonic DC-G9 firmware v2.7.
+
+**Does this work if I already bought the official DMW-SFU1 V-Log L upgrade?**  
+Yes — your official DMW-SFU1 activation is never touched or modified, and all other features (unlimited recording, ALL-Intra 10-bit 4:2:2, custom 3D LUTs in all Photo Styles, frame guides, and Magic Menu) work cleanly alongside it.
+
+**Does this work on the Lumix G9 II, GH5, or S5?**  
+No — this unlocker is specifically built and verified for the **original Panasonic Lumix DC-G9 running firmware v2.7**.
 
 ---
 

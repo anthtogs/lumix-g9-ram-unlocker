@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://anthtogs.github.io/lumix-g9-ram-unlocker/sitemap.xml

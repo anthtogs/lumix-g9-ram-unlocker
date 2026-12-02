@@ -34,6 +34,8 @@ jobs:
         run: |
           mkdir -p _site
           cp web/index.html _site/index.html
+          cp web/robots.txt _site/robots.txt
+          cp web/sitemap.xml _site/sitemap.xml
           cp payload/PAYLOAD.BIN _site/PAYLOAD.BIN
           cp payload/g9_loader_stub.bin _site/g9_loader_stub.bin
           cp payload/g9_ram_exec_stub.bin _site/g9_ram_exec_stub.bin
