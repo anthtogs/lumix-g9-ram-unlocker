@@ -778,22 +778,51 @@
     return v >>> 0;
   }
 
+  function findServiceConfig(dev) {
+    for (const cfg of (dev.configurations || [])) {
+      for (const iface of (cfg.interfaces || [])) {
+        for (const alt of (iface.alternates || [])) {
+          if (alt.interfaceClass === 0xff && alt.interfaceSubClass === 0xa0 && alt.interfaceProtocol === 0xb0) {
+            return { cfgValue: cfg.configurationValue, ifaceNum: iface.interfaceNumber, altSetting: alt.alternateSetting };
+          }
+        }
+      }
+    }
+    return null;
+  }
+
+  let activeSvc = null;
+
   async function cmd48(isWrite, isU32, addr, writeVal = 0) {
     let lastErr;
     for (let attempt = 0; attempt < 3; attempt++) {
       try {
-        return await cmd48Once(isWrite, isU32, addr, writeVal, attempt === 0 ? 2 : 10);
+        return await cmd48Once(isWrite, isU32, addr, writeVal, attempt === 0 ? 2 : 12);
       } catch (e) {
         lastErr = e;
         if (attempt < 2) {
           log(`USB retry ${attempt + 1}/2 at ${hex(addr, 8)} (${e.message})`);
-          try { await device.clearHalt('out', 1); } catch (_) {}
-          try { await device.clearHalt('in', 2); } catch (_) {}
-          await sleep(25 * (attempt + 1));
+          try { await withTimeout(device.clearHalt('out', 1), 800, 'clearHalt OUT'); } catch (_) {}
+          try { await withTimeout(device.clearHalt('in', 2), 800, 'clearHalt IN'); } catch (_) {}
+          if (e.message.includes('timed out')) {
+            // Abort stuck WinUSB/WebUSB pipe via USB reset + re-claim
+            try {
+              await withTimeout(device.reset(), 1500, 'USB reset');
+              if (activeSvc) {
+                await device.selectConfiguration(activeSvc.cfgValue);
+                await device.claimInterface(activeSvc.ifaceNum);
+                if (activeSvc.altSetting !== 0) await device.selectAlternateInterface(activeSvc.ifaceNum, activeSvc.altSetting);
+              }
+            } catch (_) {}
+          }
+          await sleep(40 * (attempt + 1));
         }
       }
     }
-    throw new Error(`USB transfer failed at ${hex(addr, 8)}: ${lastErr.message}. Try a direct USB port, fresh battery, or the desktop app.`);
+    const hint = lastErr.message.includes('Bulk OUT timed out')
+      ? 'Make sure the G9 is in Service Mode (Mode Dial = P, Drive = Single, hold Play + AF/AE LOCK while turning ON, no "USB Mode" popup on LCD), or try a direct USB port / desktop app.'
+      : 'Try a direct USB port, fresh battery, or the desktop app.';
+    throw new Error(`USB transfer failed at ${hex(addr, 8)}: ${lastErr.message}. ${hint}`);
   }
 
   btnConnect.addEventListener('click', async () => {
@@ -801,17 +830,39 @@
     try {
       const dev = await navigator.usb.requestDevice({ filters: [{ vendorId: VID, productId: PID }] });
       await dev.open();
-      if (dev.configuration === null) await dev.selectConfiguration(1);
       if (dev.productName && dev.productName !== 'DC-G9') {
         await dev.close();
         throw new Error(`Expected DC-G9, found "${dev.productName}"`);
       }
-      await dev.claimInterface(0);
+
+      const svc = findServiceConfig(dev);
+      if (!svc) {
+        const summary = (dev.configurations || []).map(c =>
+          `cfg${c.configurationValue}[` + (c.interfaces || []).map(i =>
+            (i.alternates || []).map(a => `${hex(a.interfaceClass, 2)}/${hex(a.interfaceSubClass, 2)}/${hex(a.interfaceProtocol, 2)}`).join(',')
+          ).join(';') + ']'
+        ).join(' ');
+        log(`Connected DC-G9 missing 0xFF/0xA0/0xB0 Service interface: ${summary}`);
+        await dev.close();
+        throw new Error('DC-G9 is connected, but NOT in Service Mode! Turn it OFF, set Mode Dial = P & Drive = Single, hold Playback (▶) + AF/AE LOCK while switching ON, then plug in USB.');
+      }
+
+      if (!dev.configuration || dev.configuration.configurationValue !== svc.cfgValue) {
+        await dev.selectConfiguration(svc.cfgValue);
+      }
+      await dev.claimInterface(svc.ifaceNum);
+      if (svc.altSetting !== 0) {
+        await dev.selectAlternateInterface(svc.ifaceNum, svc.altSetting);
+      }
+      try { await withTimeout(dev.clearHalt('out', 1), 500, 'init clearHalt OUT'); } catch (_) {}
+      try { await withTimeout(dev.clearHalt('in', 2), 500, 'init clearHalt IN'); } catch (_) {}
+
+      activeSvc = svc;
       device = dev;
       heroTitle.textContent = 'DC-G9 Ready';
       heroSub.textContent = 'Tap Unlock G9 Now to upload directly into volatile RAM and activate automatically.';
       setUIState('ready', 'Connected');
-      log(`Connected to ${dev.productName || 'DC-G9'} (04DA:2370).`);
+      log(`Connected to ${dev.productName || 'DC-G9'} (04DA:2370, cfg=${svc.cfgValue}, if=${svc.ifaceNum}, 0xFF/0xA0/0xB0).`);
     } catch (e) {
       if (e.name !== 'NotFoundError') {
         showBanner('err', e.message);
