@@ -779,16 +779,44 @@
   }
 
   function findServiceConfig(dev) {
-    for (const cfg of (dev.configurations || [])) {
+    const cfgs = dev.configurations || [];
+    // 1. Exact Panasonic DC-G9 Service Mode interface (0xFF / 0xA0 / 0xB0)
+    for (const cfg of cfgs) {
       for (const iface of (cfg.interfaces || [])) {
         for (const alt of (iface.alternates || [])) {
           if (alt.interfaceClass === 0xff && alt.interfaceSubClass === 0xa0 && alt.interfaceProtocol === 0xb0) {
-            return { cfgValue: cfg.configurationValue, ifaceNum: iface.interfaceNumber, altSetting: alt.alternateSetting };
+            return { cfgValue: cfg.configurationValue, ifaceNum: iface.interfaceNumber, altSetting: alt.alternateSetting, exact: true };
           }
         }
       }
     }
-    return null;
+    // 2. Any vendor-specific interface (0xFF) with Bulk OUT + Bulk IN endpoints (Android/WinUSB compatibility)
+    for (const cfg of cfgs) {
+      for (const iface of (cfg.interfaces || [])) {
+        for (const alt of (iface.alternates || [])) {
+          const eps = alt.endpoints || [];
+          const hasOut = eps.some(e => e.type === 'bulk' && e.direction === 'out');
+          const hasIn  = eps.some(e => e.type === 'bulk' && e.direction === 'in');
+          if (alt.interfaceClass === 0xff && hasOut && hasIn) {
+            return { cfgValue: cfg.configurationValue, ifaceNum: iface.interfaceNumber, altSetting: alt.alternateSetting, exact: false };
+          }
+        }
+      }
+    }
+    // 3. Fallback: first interface with Bulk OUT + Bulk IN endpoints (never falsely reject a 04DA:2370 Service Mode camera)
+    for (const cfg of cfgs) {
+      for (const iface of (cfg.interfaces || [])) {
+        for (const alt of (iface.alternates || [])) {
+          const eps = alt.endpoints || [];
+          const hasOut = eps.some(e => e.type === 'bulk' && e.direction === 'out');
+          const hasIn  = eps.some(e => e.type === 'bulk' && e.direction === 'in');
+          if (hasOut && hasIn) {
+            return { cfgValue: cfg.configurationValue, ifaceNum: iface.interfaceNumber, altSetting: alt.alternateSetting, exact: false };
+          }
+        }
+      }
+    }
+    return { cfgValue: cfgs[0] ? cfgs[0].configurationValue : 1, ifaceNum: 0, altSetting: 0, exact: false };
   }
 
   let activeSvc = null;
@@ -805,7 +833,6 @@
           try { await withTimeout(device.clearHalt('out', 1), 800, 'clearHalt OUT'); } catch (_) {}
           try { await withTimeout(device.clearHalt('in', 2), 800, 'clearHalt IN'); } catch (_) {}
           if (e.message.includes('timed out')) {
-            // Abort stuck WinUSB/WebUSB pipe via USB reset + re-claim
             try {
               await withTimeout(device.reset(), 1500, 'USB reset');
               if (activeSvc) {
@@ -836,16 +863,11 @@
       }
 
       const svc = findServiceConfig(dev);
-      if (!svc) {
-        const summary = (dev.configurations || []).map(c =>
-          `cfg${c.configurationValue}[` + (c.interfaces || []).map(i =>
-            (i.alternates || []).map(a => `${hex(a.interfaceClass, 2)}/${hex(a.interfaceSubClass, 2)}/${hex(a.interfaceProtocol, 2)}`).join(',')
-          ).join(';') + ']'
-        ).join(' ');
-        log(`Connected DC-G9 missing 0xFF/0xA0/0xB0 Service interface: ${summary}`);
-        await dev.close();
-        throw new Error('DC-G9 is connected, but NOT in Service Mode! Turn it OFF, set Mode Dial = P & Drive = Single, hold Playback (▶) + AF/AE LOCK while switching ON, then plug in USB.');
-      }
+      const summary = (dev.configurations || []).map(c =>
+        `cfg${c.configurationValue}[` + (c.interfaces || []).map(i =>
+          (i.alternates || []).map(a => `${hex(a.interfaceClass, 2)}/${hex(a.interfaceSubClass, 2)}/${hex(a.interfaceProtocol, 2)}`).join(',')
+        ).join(';') + ']'
+      ).join(' ');
 
       if (!dev.configuration || dev.configuration.configurationValue !== svc.cfgValue) {
         await dev.selectConfiguration(svc.cfgValue);
@@ -862,7 +884,7 @@
       heroTitle.textContent = 'DC-G9 Ready';
       heroSub.textContent = 'Tap Unlock G9 Now to upload directly into volatile RAM and activate automatically.';
       setUIState('ready', 'Connected');
-      log(`Connected to ${dev.productName || 'DC-G9'} (04DA:2370, cfg=${svc.cfgValue}, if=${svc.ifaceNum}, 0xFF/0xA0/0xB0).`);
+      log(`Connected to ${dev.productName || 'DC-G9'} (04DA:2370, cfg=${svc.cfgValue}, if=${svc.ifaceNum}, exact=${svc.exact}, ${summary}).`);
     } catch (e) {
       if (e.name !== 'NotFoundError') {
         showBanner('err', e.message);
