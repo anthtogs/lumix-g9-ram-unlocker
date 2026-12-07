@@ -35,8 +35,10 @@ public class MainActivity extends Activity {
     private static final int VID = 0x04da;
     private static final int PID = 0x2370;
     private static final int STUB_BASE = 0x06a70000;
-    private static final int HOOK_ADDR = 0x0656bc12;
-    private static final int TIMEOUT_MS = 1500;
+    private static final int PAYLOAD_BASE = 0x06a71000;
+    private static final int SCRIPT_BASE = 0x06a7ffe0;
+    private static final int AVIO_ADDR = 0x06418bb0;
+    private static final int TIMEOUT_MS = 2000;
     private static final String ACTION_USB_PERM = "local.lumix.g9injector.USB_PERMISSION";
 
     private UsbManager usbManager;
@@ -165,8 +167,8 @@ public class MainActivity extends Activity {
         btnRow.setPadding(0, (int) (10 * dp), 0, (int) (10 * dp));
 
         btnInject = new Button(this);
-        btnInject.setText("Inject Loader Now");
-        btnInject.setBackgroundColor(0xFF2563EB);
+        btnInject.setText("Unlock G9 Now (~12s)");
+        btnInject.setBackgroundColor(0xFFC82333);
         btnInject.setTextColor(Color.WHITE);
         btnInject.setOnClickListener(v -> {
             UsbDevice dev = findG9();
@@ -310,10 +312,10 @@ public class MainActivity extends Activity {
         } catch (Throwable ignored) {}
     }
 
-    private byte[] loadAssetStub() throws Exception {
-        InputStream is = getAssets().open("g9_loader_stub.bin");
+    private byte[] loadAssetBytes(String name) throws Exception {
+        InputStream is = getAssets().open(name);
         ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[1024];
+        byte[] buf = new byte[4096];
         int n;
         while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
         is.close();
@@ -392,7 +394,7 @@ public class MainActivity extends Activity {
             int n = conn.bulkTransfer(epOut, req, 16, TIMEOUT_MS);
             if (n != 16) throw new Exception("Bulk OUT failed (" + n + ")");
 
-            Thread.sleep(20);
+            Thread.sleep(2);
 
             byte[] rcls = new byte[1];
             prepare(1);
@@ -420,56 +422,94 @@ public class MainActivity extends Activity {
         }
     }
 
+    private static byte[] buildDefaultScriptBlob() {
+        String script =
+                "vlog on\n" +
+                "nolimit on\n" +
+                "hevc_vlog on\n" +
+                "lut_all on\n" +
+                "alli_4k30 on\n" +
+                "alli_4k24 on\n" +
+                "alli_fhd60 on\n" +
+                "alli_fhd30 on\n" +
+                "alli_fhd24 on\n" +
+                "hide_in_menu on\n" +
+                "guide off\n" +
+                "magicmenu on\n" +
+                "automations off\n";
+        byte[] sb = script.getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        int len = (32 + sb.length + 1 + 3) & ~3;
+        byte[] blob = new byte[len];
+        // "RAMS" (0x52414d53) little-endian
+        blob[0] = 0x53; blob[1] = 0x4d; blob[2] = 0x41; blob[3] = 0x52;
+        blob[4] = (byte) (sb.length & 0xff);
+        blob[5] = (byte) ((sb.length >>> 8) & 0xff);
+        blob[6] = (byte) ((sb.length >>> 16) & 0xff);
+        blob[7] = (byte) ((sb.length >>> 24) & 0xff);
+        System.arraycopy(sb, 0, blob, 32, sb.length);
+        return blob;
+    }
+
     private void runInject(final UsbDevice dev) {
         if (busy) return;
         setBusy(true);
-        setBanner("Injecting 592-byte volatile loader into DC-G9 RAM...", 0xFF60A5FA);
+        setBanner("Uploading Auto-Run payload to DC-G9 RAM (~12s)...", 0xFF60A5FA);
         new Thread(() -> {
             try (G9Usb usb = new G9Usb(usbManager, dev)) {
-                byte[] stub = loadAssetStub();
-                if (stub.length != 592) throw new Exception("Bad stub size: " + stub.length);
-                int words = stub.length / 4;
-                log("Uploading 592-byte stub to 0x06a70000...");
-                int written = 0;
-                for (int i = 0; i < words; i++) {
-                    int addr = STUB_BASE + i * 4;
-                    int nw = (stub[i * 4] & 0xff)
-                           | ((stub[i * 4 + 1] & 0xff) << 8)
-                           | ((stub[i * 4 + 2] & 0xff) << 16)
-                           | ((stub[i * 4 + 3] & 0xff) << 24);
-                    int before = usb.cmd48(false, true, addr, 0);
-                    if (before != nw) {
-                        int after = usb.cmd48(true, true, addr, nw);
-                        if (after != nw) throw new Exception(String.format("Verify mismatch at 0x%08x", addr));
-                        written++;
-                    }
-                    final int pct = ((i + 1) * 95) / words;
-                    runOnUiThread(() -> progressBar.setProgress(pct));
-                }
-                log("Stub verified (" + written + " words written, " + (words - written) + " matched).");
+                byte[] stub = loadAssetBytes("g9_ram_exec_stub.bin");
+                byte[] payloadRaw = loadAssetBytes("PAYLOAD.BIN");
+                if (payloadRaw.length <= 16) throw new Exception("Invalid PAYLOAD.BIN");
+                byte[] payloadBody = new byte[payloadRaw.length - 16];
+                System.arraycopy(payloadRaw, 16, payloadBody, 0, payloadBody.length);
+                byte[] scriptBlob = buildDefaultScriptBlob();
 
-                int cur = usb.cmd48(false, false, HOOK_ADDR, 0) & 0xffff;
-                if (cur == 0xf104) {
-                    log("Hook already installed at 0x0656bc12.");
-                } else if (cur == 0xb5f0) {
-                    if ((usb.cmd48(true, false, HOOK_ADDR, 0xf104) & 0xffff) != 0xf104)
-                        throw new Exception("Hook word 1 readback mismatch");
-                    int cur2 = usb.cmd48(false, false, HOOK_ADDR + 2, 0) & 0xffff;
-                    if (cur2 != 0xf5ad)
-                        throw new Exception(String.format("Expected 0xf5ad at 0x0656bc14, got 0x%04x", cur2));
-                    if ((usb.cmd48(true, false, HOOK_ADDR + 2, 0xb1f5) & 0xffff) != 0xb1f5)
-                        throw new Exception("Hook word 2 readback mismatch");
-                    log("Installed B.W 0x06a70000 hook at 0x0656bc12.");
-                } else {
-                    throw new Exception(String.format("Unsafe hook value 0x%04x at 0x0656bc12. Stopped.", cur));
+                int[] bases = new int[]{ STUB_BASE, PAYLOAD_BASE, SCRIPT_BASE };
+                byte[][] blobs = new byte[][]{ stub, payloadBody, scriptBlob };
+                String[] names = new String[]{ "Auto-Run stub", "PAYLOAD.BIN", "SCRIPT.TXT" };
+
+                int totalWords = 0;
+                for (byte[] b : blobs) totalWords += (b.length + 3) / 4;
+                int doneWords = 0;
+                log("Zero-SD Auto-Run upload: " + (totalWords * 4) + " bytes (" + totalWords + " words)...");
+
+                for (int c = 0; c < blobs.length; c++) {
+                    byte[] raw = blobs[c];
+                    int paddedLen = (raw.length + 3) & ~3;
+                    byte[] padded = new byte[paddedLen];
+                    System.arraycopy(raw, 0, padded, 0, raw.length);
+                    int words = paddedLen / 4;
+                    for (int i = 0; i < words; i++) {
+                        int addr = bases[c] + i * 4;
+                        int nw = (padded[i * 4] & 0xff)
+                               | ((padded[i * 4 + 1] & 0xff) << 8)
+                               | ((padded[i * 4 + 2] & 0xff) << 16)
+                               | ((padded[i * 4 + 3] & 0xff) << 24);
+                        int after = usb.cmd48(true, true, addr, nw);
+                        if (after != nw) throw new Exception(String.format(Locale.US, "Verify mismatch at 0x%08x", addr));
+                        doneWords++;
+                        if ((doneWords & 15) == 0 || doneWords == totalWords) {
+                            final int pct = (doneWords * 98) / Math.max(1, totalWords);
+                            runOnUiThread(() -> progressBar.setProgress(pct));
+                        }
+                    }
+                    log("Verified " + names[c] + " (" + paddedLen + " B).");
                 }
+
+                int cur = usb.cmd48(false, true, AVIO_ADDR, 0);
+                if (cur != 0x0004b570 && cur != 0xb646f257) {
+                    throw new Exception(String.format(Locale.US,
+                            "Unsafe AVIO_FB_PUBLISH word 0x%08x (expected 0x0004b570 or 0xb646f257).", cur));
+                }
+                int after = usb.cmd48(true, true, AVIO_ADDR, 0xb226f257);
+                if (after != 0xb226f257) throw new Exception("AVIO_FB_PUBLISH atomic trigger failed");
+                log("Triggered 1-shot Auto-Run at 0x06418bb0! Payload executes automatically.");
 
                 runOnUiThread(() -> progressBar.setProgress(100));
                 buzzSuccess();
-                setBanner("DONE! Unplug USB -> Menu -> Setup -> Activate -> Import Activation Code -> Yes. Press WB in Live View!", 0xFF4ADE80);
+                setBanner("DONE! Auto-Activated — unplug USB and press WB in Live View to open the Magic Menu!", 0xFF4ADE80);
             } catch (Exception e) {
                 log("ERROR: " + e.getMessage());
-                setBanner("Injection failed: " + e.getMessage(), 0xFFF87171);
+                setBanner("Unlock failed: " + e.getMessage(), 0xFFF87171);
             } finally {
                 setBusy(false);
             }

@@ -5,7 +5,8 @@ on:
     branches: [ main ]
     paths:
       - 'android-app/**'
-      - 'payload/g9_loader_stub.bin'
+      - 'payload/g9_ram_exec_stub.bin'
+      - 'payload/PAYLOAD.BIN'
       - '.github/workflows/build-android.yml'
   workflow_dispatch:
 
@@ -30,7 +31,8 @@ jobs:
           BUILD="android-build"
           rm -rf "$BUILD"
           mkdir -p "$BUILD/res-compiled" "$BUILD/gen" "$BUILD/classes" "$BUILD/dex" "$BUILD/assets"
-          cp payload/g9_loader_stub.bin "$BUILD/assets/g9_loader_stub.bin"
+          cp payload/g9_ram_exec_stub.bin "$BUILD/assets/g9_ram_exec_stub.bin"
+          cp payload/PAYLOAD.BIN "$BUILD/assets/PAYLOAD.BIN"
 
           # 1. Compile XML resources & link base APK
           "$BT/aapt2" compile --dir android-app/res -o "$BUILD/res.zip"
